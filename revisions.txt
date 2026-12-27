@@ -1,0 +1,5 @@
+# Versions that had to be built again although the program's own version did not change.
+# One line for each such build: <module> <version> <target> <number of the build, from 2>
+# For example: ffmpeg 9.1 x86_64-apple-darwin 2
+# The app then gets that build as version 9.1-2. A line is never deleted or lowered while its version
+# is the newest; one more correction raises the number. How it is done: README.md.

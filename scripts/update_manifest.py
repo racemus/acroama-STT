@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Write manifest.json for the module-build workflow (see README.md).
+"""Read and write manifest.json for the module-build workflow (see README.md).
 
 Usage:
   update_manifest.py <file> --checked-only
+  update_manifest.py <file> --version-of --module <id> --target <triple>
   update_manifest.py <file> --module <id> --version <v> --target <triple>
                      --url <https url> --sha256 <64 hex> --size <bytes>
+  update_manifest.py <file> --module <id> --version <v> --target <triple>
+                     --file <name> <https url> <64 hex> <bytes> [--file ...]
 
-Both modes set checkedAt to the current UTC time. Exits 2 and writes nothing
-when an argument or the file is not valid.
+--version-of prints the version of that build, or an empty line, and writes
+nothing. The others set checkedAt to the current UTC time. Exits 2 and writes
+nothing when an argument or the file is not valid.
 """
 
 import argparse
@@ -22,7 +26,9 @@ from urllib.parse import urlsplit
 
 SHA256_RE = re.compile(r"[0-9a-fA-F]{64}")
 SIZE_RE = re.compile(r"[0-9]+")
-BUILD_ARGS = ("module", "version", "target", "url", "sha256", "size")
+BUILD_ARGS = ("module", "version", "target")
+SINGLE_ARGS = ("url", "sha256", "size")
+APPLE_SILICON = "aarch64-apple-darwin"
 
 
 class Refusal(Exception):
@@ -30,39 +36,62 @@ class Refusal(Exception):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(prog="update_manifest.py")
-    parser.add_argument("file")
+    parser = argparse.ArgumentParser(prog="update_manifest.py", allow_abbrev=False)
+    parser.add_argument("manifest", metavar="file")
     parser.add_argument("--checked-only", action="store_true")
-    for name in BUILD_ARGS:
+    parser.add_argument("--version-of", action="store_true")
+    for name in BUILD_ARGS + SINGLE_ARGS:
         parser.add_argument(f"--{name}")
+    parser.add_argument("--file", dest="files", action="append", nargs=4, metavar=("NAME", "URL", "SHA256", "SIZE"))
     args = parser.parse_args(argv)
-    given = [name for name in BUILD_ARGS if getattr(args, name) is not None]
-    if args.checked_only and given:
-        parser.error("--checked-only takes no other option")
-    if not args.checked_only and len(given) != len(BUILD_ARGS):
-        missing = ", ".join(f"--{name}" for name in BUILD_ARGS if name not in given)
-        parser.error(f"missing {missing} (or use --checked-only)")
+
+    given = {name for name in BUILD_ARGS + SINGLE_ARGS + ("files",) if getattr(args, name) is not None}
+    if args.checked_only:
+        needed = set()
+        if args.version_of:
+            parser.error("--checked-only and --version-of do not stand together")
+    elif args.version_of:
+        needed = {"module", "target"}
+    elif "files" in given:
+        needed = {*BUILD_ARGS, "files"}
+    else:
+        needed = {*BUILD_ARGS, *SINGLE_ARGS}
+    if given != needed:
+        missing = ", ".join(sorted(needed - given)) or "none"
+        surplus = ", ".join(sorted(given - needed)) or "none"
+        parser.error(f"wrong set of options: missing {missing}; not allowed here {surplus}")
     return args
 
 
-def validate_build(args):
-    if args.module == "":
-        raise Refusal("module is empty")
-    if args.version == "":
-        raise Refusal("version is empty")
-    if args.target == "":
-        raise Refusal("target is empty")
-    parts = urlsplit(args.url)
+def refuse_empty(args, names):
+    for name in names:
+        if getattr(args, name) == "":
+            raise Refusal(f"{name} is empty")
+
+
+def program(url, sha256, size):
+    parts = urlsplit(url)
     if parts.scheme != "https" or not parts.netloc:
-        raise Refusal(f"url is not https://: {args.url!r}")
-    if not SHA256_RE.fullmatch(args.sha256):
+        raise Refusal(f"url is not https://: {url!r}")
+    if not SHA256_RE.fullmatch(sha256):
         raise Refusal("sha256 is not 64 hex characters")
-    if not SIZE_RE.fullmatch(args.size) or int(args.size) <= 0:
-        raise Refusal(f"size is not a positive integer: {args.size!r}")
-    return {
-        "version": args.version,
-        "builds": {args.target: {"url": args.url, "sha256": args.sha256, "size": int(args.size)}},
-    }
+    if not SIZE_RE.fullmatch(size) or int(size) <= 0:
+        raise Refusal(f"size is not a positive integer: {size!r}")
+    return {"url": url, "sha256": sha256, "size": int(size)}
+
+
+def build_entry(args):
+    refuse_empty(args, BUILD_ARGS)
+    if args.files is None:
+        return {"version": args.version, **program(args.url, args.sha256, args.size)}
+    files = []
+    for name, url, sha256, size in args.files:
+        if name == "":
+            raise Refusal("a file's name is empty")
+        if any(file["name"] == name for file in files):
+            raise Refusal(f"two files are named {name!r}")
+        files.append({"name": name, **program(url, sha256, size)})
+    return {"version": args.version, "files": files}
 
 
 def read_manifest(path):
@@ -82,14 +111,34 @@ def read_manifest(path):
     return data
 
 
-def updated(data, checked_at, module=None, entry=None):
-    modules = dict(data["modules"])
-    if module is not None:
-        modules[module] = entry
+def builds_of(data, module):
+    """The builds of a module, target -> build, each with a version of its own."""
+    entry = data["modules"].get(module, {"builds": {}})
+    builds = entry.get("builds") if isinstance(entry, dict) else None
+    if not isinstance(builds, dict) or not all(isinstance(build, dict) for build in builds.values()):
+        raise Refusal(f"module {module!r} has no \"builds\" of the known form")
+    result = {}
+    for target, build in builds.items():
+        version = build.get("version", entry.get("version"))
+        if not isinstance(version, str) or version == "":
+            raise Refusal(f"the build of {module!r} for {target} has no version")
+        result[target] = {"version": version, **build}
+    return result
+
+
+def with_build(data, module, target, build):
+    """The modules with this build added; the module's version is that of its Apple Silicon build."""
+    builds = builds_of(data, module)
+    builds[target] = build
+    entry = {**data["modules"].get(module, {}), "version": builds.get(APPLE_SILICON, build)["version"], "builds": builds}
+    return {**data["modules"], module: entry}
+
+
+def updated(data, modules):
+    checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     result = {"version": 1, "checkedAt": checked_at, "modules": modules}
     for key, value in data.items():
-        if key not in result:
-            result[key] = value
+        result.setdefault(key, value)
     return result
 
 
@@ -114,17 +163,18 @@ def write_atomically(path, data):
 def main(argv):
     args = parse_args(argv)
     try:
-        entry = None if args.checked_only else validate_build(args)
-        data = read_manifest(args.file)
+        if args.version_of:
+            refuse_empty(args, ("module", "target"))
+            build = builds_of(read_manifest(args.manifest), args.module).get(args.target)
+            print(build["version"] if build else "")
+            return 0
+        build = None if args.checked_only else build_entry(args)
+        data = read_manifest(args.manifest)
+        modules = data["modules"] if build is None else with_build(data, args.module, args.target, build)
     except Refusal as err:
         print(f"update_manifest.py: {err}", file=sys.stderr)
         return 2
-    checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if args.checked_only:
-        new_data = updated(data, checked_at)
-    else:
-        new_data = updated(data, checked_at, args.module, entry)
-    write_atomically(args.file, new_data)
+    write_atomically(args.manifest, updated(data, modules))
     return 0
 
 

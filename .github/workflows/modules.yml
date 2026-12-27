@@ -1,0 +1,101 @@
+name: modules
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: modules
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  modules:
+    runs-on: macos-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Prepare the machine for Intel programs
+        run: |
+          brew install nasm
+          softwareupdate --install-rosetta --agree-to-license
+
+      - name: whisper.cpp for Apple Silicon
+        id: whisper-cpp-arm64
+        continue-on-error: true
+        timeout-minutes: 25
+        run: scripts/publish-module.sh whisper-cpp aarch64-apple-darwin
+
+      - name: whisper.cpp for Intel
+        id: whisper-cpp-x86_64
+        continue-on-error: true
+        timeout-minutes: 25
+        run: scripts/publish-module.sh whisper-cpp x86_64-apple-darwin
+
+      - name: ffmpeg for Apple Silicon
+        id: ffmpeg-arm64
+        continue-on-error: true
+        timeout-minutes: 25
+        run: scripts/publish-module.sh ffmpeg aarch64-apple-darwin
+
+      - name: ffmpeg for Intel
+        id: ffmpeg-x86_64
+        continue-on-error: true
+        timeout-minutes: 25
+        run: scripts/publish-module.sh ffmpeg x86_64-apple-darwin
+
+      - name: AtomicParsley for Apple Silicon
+        id: atomic-parsley-arm64
+        continue-on-error: true
+        timeout-minutes: 25
+        run: scripts/publish-module.sh atomic-parsley aarch64-apple-darwin
+
+      - name: AtomicParsley for Intel
+        id: atomic-parsley-x86_64
+        continue-on-error: true
+        timeout-minutes: 25
+        run: scripts/publish-module.sh atomic-parsley x86_64-apple-darwin
+
+      - name: Record the check and commit manifest.json
+        run: |
+          python3 scripts/update_manifest.py manifest.json --checked-only
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "manifest: checked $(date -u +%Y-%m-%d)"
+          git push
+
+      - name: Publish manifest.json for the app
+        run: |
+          if ! gh release view manifest >/dev/null 2>&1; then
+            gh release create manifest --title "Module list" --notes "manifest.json read by the app; updated by the daily workflow."
+          fi
+          gh release upload manifest manifest.json --clobber
+
+      # `outcome` and not `conclusion`: the second is `success` for a step that may fail.
+      - name: End red when a program was not published
+        env:
+          OUTCOMES: |
+            whisper-cpp aarch64-apple-darwin ${{ steps.whisper-cpp-arm64.outcome }}
+            whisper-cpp x86_64-apple-darwin ${{ steps.whisper-cpp-x86_64.outcome }}
+            ffmpeg aarch64-apple-darwin ${{ steps.ffmpeg-arm64.outcome }}
+            ffmpeg x86_64-apple-darwin ${{ steps.ffmpeg-x86_64.outcome }}
+            atomic-parsley aarch64-apple-darwin ${{ steps.atomic-parsley-arm64.outcome }}
+            atomic-parsley x86_64-apple-darwin ${{ steps.atomic-parsley-x86_64.outcome }}
+        run: |
+          failed="$(awk 'NF && $3 != "success" { print "::error::Not published: " $1 " for " $2 }' <<<"$OUTCOMES")"
+          if [[ -n "$failed" ]]; then
+            echo "$failed"
+            exit 1
+          fi
