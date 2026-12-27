@@ -1,14 +1,77 @@
 {
   "version": 1,
-  "checkedAt": "2026-12-25T10:49:29Z",
+  "checkedAt": "2026-12-27T20:48:34Z",
   "modules": {
     "whisper-cpp": {
       "version": "1.9.6",
       "builds": {
         "aarch64-apple-darwin": {
+          "version": "1.9.6",
           "url": "https://github.com/racemus/acroama-STT/releases/download/whisper-cpp-1.9.6/whisper-cli",
           "sha256": "859a0c46351b345742159b15f5e52e2d1124d05e0014cab13db66509dcf1dc58",
           "size": 8141088
+        },
+        "x86_64-apple-darwin": {
+          "version": "1.9.6",
+          "url": "https://github.com/racemus/acroama-STT/releases/download/whisper-cpp-1.9.6/whisper-cli-x86_64",
+          "sha256": "6500a290e03bf47466ac8b43f571cf6268abdfe938c1889dd657b72132f223d1",
+          "size": 3277280
+        }
+      }
+    },
+    "ffmpeg": {
+      "version": "9.1",
+      "builds": {
+        "aarch64-apple-darwin": {
+          "version": "9.1",
+          "files": [
+            {
+              "name": "ffmpeg",
+              "url": "https://github.com/racemus/acroama-STT/releases/download/ffmpeg-9.1/ffmpeg-arm64",
+              "sha256": "4b33843b210573867fde20f2a346bea864de79b5652ef290950d77ac57cb3a27",
+              "size": 22025552
+            },
+            {
+              "name": "ffprobe",
+              "url": "https://github.com/racemus/acroama-STT/releases/download/ffmpeg-9.1/ffprobe-arm64",
+              "sha256": "896c30effc6b49a886fffbeb16b158204f924ddeb4a00c863c0b4c1b7674f960",
+              "size": 21801696
+            }
+          ]
+        },
+        "x86_64-apple-darwin": {
+          "version": "9.1",
+          "files": [
+            {
+              "name": "ffmpeg",
+              "url": "https://github.com/racemus/acroama-STT/releases/download/ffmpeg-9.1/ffmpeg-x86_64",
+              "sha256": "3dd283bc3783f299eb1ce881fea451dbf862d1047d75b171c9575798b8bc7920",
+              "size": 26098464
+            },
+            {
+              "name": "ffprobe",
+              "url": "https://github.com/racemus/acroama-STT/releases/download/ffmpeg-9.1/ffprobe-x86_64",
+              "sha256": "f7c15a2d308fa8189fd99ecedee7b271333d7d7649ed2739bf83af3717106216",
+              "size": 25893872
+            }
+          ]
+        }
+      }
+    },
+    "atomic-parsley": {
+      "version": "20240608.083822.1ed9031",
+      "builds": {
+        "aarch64-apple-darwin": {
+          "version": "20240608.083822.1ed9031",
+          "url": "https://github.com/racemus/acroama-STT/releases/download/atomic-parsley-20240608.083822.1ed9031/AtomicParsley-arm64",
+          "sha256": "14994b6946de5cc2c7684408b35507f7bfe020313b3d4aa22c63bfecf112a407",
+          "size": 371360
+        },
+        "x86_64-apple-darwin": {
+          "version": "20240608.083822.1ed9031",
+          "url": "https://github.com/racemus/acroama-STT/releases/download/atomic-parsley-20240608.083822.1ed9031/AtomicParsley-x86_64",
+          "sha256": "7b66570a207094abba015dbfd65463879d47c9cb183bbcc8678dab8056486f83",
+          "size": 355312
         }
       }
     }
